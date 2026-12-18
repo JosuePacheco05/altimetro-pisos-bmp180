@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rastreador de piso</title>
+<style>
+  :root{
+    --bg:#0f1419; --card:#171d24; --hondo:#0d1117; --line:#2a333d;
+    --text:#e6edf3; --muted:#8b98a5; --rojo:#ff4d4f; --ok:#3fb950; --warn:#d29922;
+    --vcc:#e5322d; --gnd:#1f6fd1; --scl:#2fb344; --sda:#f08c00;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px 20px;border-bottom:1px solid var(--line)}
+  h1{font-size:18px;margin:0}
+  h2{font-size:14px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .acciones{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .estado{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px;margin-right:6px}
+  .led{width:10px;height:10px;border-radius:50%;background:#555}
+  .led.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .led.sim{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+  .led.err{background:var(--rojo);box-shadow:0 0 8px var(--rojo)}
+  button{background:#238636;color:#fff;border:0;border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer}
+  button.sec{background:#30363d}
+  button:disabled{opacity:.45;cursor:default}
+  main{max-width:1200px;margin:0 auto;padding:16px 20px 40px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .aviso{display:none;background:#3d1d1f;border:1px solid #6e2b2e;color:#ffb3b5;border-radius:8px;padding:10px 12px;font-size:14px}
+  .aviso.info{background:#1c2b3d;border-color:#2f4d70;color:#b6d4ff}
+  .aviso.ver{display:block}
+
+  .edificio{position:relative;line-height:0}
+  .edificio img{width:100%;height:auto;border-radius:6px;display:block}
+  .edificio svg{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+  .guia{stroke:#ffffff;stroke-opacity:.35;stroke-dasharray:6 6;stroke-width:1.5}
+  .guia-txt{fill:#0f1419;font:bold 15px system-ui,sans-serif}
+  .guia-bg{fill:#ffffff;fill-opacity:.85}
+  .pulso{fill:var(--rojo);opacity:.35;transform-box:fill-box;transform-origin:center;animation:pulso 1.6s ease-out infinite}
+  @keyframes pulso{from{transform:scale(.6);opacity:.55}to{transform:scale(2.2);opacity:0}}
+  #punto{transition:transform .25s linear}
+  .etq-bg{fill:#0d1117;fill-opacity:.88;stroke:var(--rojo);stroke-width:1.5}
+  .etq-1{fill:#fff;font:bold 16px system-ui,sans-serif}
+  .etq-2{fill:#c9d1d9;font:13px system-ui,sans-serif}
+  .pista{font-size:13px;color:var(--muted);margin-top:8px}
+
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  .tile{background:var(--hondo);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .tile .k{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .tile .v{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums}
+  .tile .u{font-size:14px;color:var(--muted);font-weight:400;margin-left:3px}
+  .tile.piso .v{color:var(--rojo)}
+
+  .dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+  .fila{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+  label{font-size:14px;color:var(--muted)}
+  input[type=range]{width:100%}
+  input[type=number],select{background:var(--hondo);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;width:90px}
+  select{width:auto}
+  .chica{font-size:13px;color:var(--muted)}
+  canvas{width:100%;height:150px;display:block;background:var(--hondo);border-radius:6px}
+
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:500}
+  .chip{display:inline-block;min-width:48px;text-align:center;border-radius:5px;padding:1px 8px;color:#fff;font-weight:700;font-size:13px}
+  code{background:var(--hondo);padding:1px 5px;border-radius:4px}
+  @media (max-width:600px){header,main{padding-left:16px;padding-right:16px}.tile .v{font-size:22px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Rastreador de piso · BMP180 + Raspberry Pi Pico</h1>
+  <div class="acciones">
+    <span class="estado"><span id="led" class="led"></span><span id="estadoTxt">Sin conectar</span></span>
+    <button id="btnConectar">Conectar Pico</button>
+    <button id="btnParar" class="sec" disabled>Desconectar</button>
+  </div>
+</header>
+
+<main>
+  <div id="aviso" class="aviso"></div>
+
+  <section class="card">
+    <div class="edificio" id="edificio">
+      <img src="edificio.jpg" alt="Fachada del edificio" id="foto">
+      <svg id="capa" viewBox="0 0 1024 362" preserveAspectRatio="none">
+        <g id="guias"></g>
+        <polyline id="rastro" fill="none" stroke="#ff4d4f" stroke-opacity=".5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+        <g id="punto" transform="translate(510 298)">
+          <circle r="10" class="pulso"/>
+          <circle r="8" fill="#ff4d4f" stroke="#fff" stroke-width="2.5"/>
+        </g>
+        <g id="etiqueta">
+          <rect class="etq-bg" width="220" height="48" rx="6"/>
+          <text class="etq-1" x="10" y="20" id="etq1">Esperando datos…</text>
+          <text class="etq-2" x="10" y="39" id="etq2">Conecta el Pico o usa Simular</text>
+        </g>
+      </svg>
+    </div>
+  </section>
+
+  <section class="tiles">
+    <div class="tile piso"><div class="k">Piso</div><div class="v" id="vPiso">—</div></div>
+    <div class="tile"><div class="k">Altura sobre planta baja</div><div class="v"><span id="vAlt">—</span><span class="u">m</span></div></div>
+    <div class="tile"><div class="k">Presión</div><div class="v"><span id="vPres">—</span><span class="u">hPa</span></div></div>
+    <div class="tile"><div class="k">Temperatura</div><div class="v"><span id="vTemp">—</span><span class="u">°C</span></div></div>
+    <div class="tile"><div class="k">Velocidad vertical</div><div class="v"><span id="vVel">—</span><span class="u">m/s</span></div></div>
+    <div class="tile"><div class="k">Lecturas por segundo</div><div class="v" id="vHz">—</div></div>
+  </section>
+
+  <section class="card">
+    <h2>Altura en el último minuto</h2>
+    <canvas id="grafica"></canvas>
+  </section>
+
+  <div class="dos">
+
+    <section class="card">
+      <h2>Calibración piso por piso</h2>
+      <div class="fila">
+        <label for="selPiso">Párate en</label>
+        <select id="selPiso"></select>
+        <button id="btnGuardarPiso">Guardar altura actual</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+// ---------- Geometría de la foto (pixeles de edificio.jpg, 1024 x 362) ----------
+const PISOS   = ["Planta baja", "Piso 1", "Piso 2", "Piso 3"];
+const CORTO   = ["PB", "1", "2", "3"];
+const FILA_Y  = [298, 243, 188, 133];   // centro de cada franja de ventanas
+const X_MIN = 45, X_MAX = 980;          // borde izquierdo y derecho del edificio
+const X_TORRE = 0.497;                  // centro de la torre de cristal (0 = izquierda, 1 = derecha)
+
+// ---------- Estado ----------
+const guardado = leerGuardado();
+const cfg = {
+  p0: null,                                       // presión de planta baja (Pa)
+  alturas: guardado.alturas || [0, 4, 8, 12],     // altura de cada piso sobre PB (m); 4 m hasta calibrar
+  calibrados: guardado.calibrados || [false, false, false, false],
+  x: X_TORRE,                                     // siempre se arranca en la torre de cristal
+};
+let pSuave = null, ultimaT = null, pisoActual = 0, autoCero = 0;
+const historia = [];   // {t, h}
+const rastro = [];     // [x, y]
+const tiemposLlegada = [];
+
+// ---------- Utilidades ----------
+const $ = id => document.getElementById(id);
+const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
+function leerGuardado(){ try { return JSON.parse(localStorage.getItem("rastreador-piso") || "{}"); } catch { return {}; } }
+function guardar(){ try { localStorage.setItem("rastreador-piso", JSON.stringify({alturas: cfg.alturas, calibrados: cfg.calibrados})); } catch {} }
+function altitud(p){ return 44330 * (1 - Math.pow(p / 101325, 0.190295)); }  // fórmula barométrica estándar
+function aviso(txt, tipo){ const a = $("aviso"); a.textContent = txt || ""; a.className = "aviso" + (txt ? " ver" : "") + (tipo === "info" ? " info" : ""); }
+function estado(txt, clase){ $("estadoTxt").textContent = txt; $("led").className = "led " + (clase || ""); }
+
+// Altura (m) -> posición continua en pisos (0 = PB, 1.5 = a medio camino entre 1 y 2…)
+function pisoDesdeAltura(h){
+  const H = cfg.alturas, n = H.length - 1;
+  if (h <= H[0]) return (h - H[0]) / (H[1] - H[0]);
+  for (let i = 0; i < n; i++) if (h <= H[i + 1]) return i + (h - H[i]) / (H[i + 1] - H[i]);
+  return n + (h - H[n]) / (H[n] - H[n - 1]);
+}
+// Posición en pisos -> coordenada Y en la foto
+function yDesdePiso(f){
+  f = limitar(f, -0.5, FILA_Y.length - 1 + 0.7);
+  const i = limitar(Math.floor(f), 0, FILA_Y.length - 2);
+  return FILA_Y[i] + (FILA_Y[i + 1] - FILA_Y[i]) * (f - i);
+}
+const xFoto = () => X_MIN + cfg.x * (X_MAX - X_MIN);
+
+// ---------- Dibujo de guías de piso ----------
+(function dibujarGuias(){
+  const g = $("guias"); let s = "";
+  FILA_Y.forEach((y, i) => {
+    s += `<line class="guia" x1="${X_MIN}" x2="${X_MAX}" y1="${y}" y2="${y}"/>`;
+    s += `<rect class="guia-bg" x="2" y="${y - 11}" width="34" height="22" rx="4"/>`;
+    s += `<text class="guia-txt" x="19" y="${y + 5}" text-anchor="middle">${CORTO[i]}</text>`;
+  });
+  g.innerHTML = s;
+  $("selPiso").innerHTML = PISOS.map((n, i) => `<option value="${i}">${n}</option>`).join("");
+})();
+
+// ---------- Llega una lectura (del Pico o de la simulación) ----------
+function nuevaLectura(p, t){
+  const ahora = performance.now();
+  tiemposLlegada.push(ahora); while (tiemposLlegada.length && ahora - tiemposLlegada[0] > 3000) tiemposLlegada.shift();
+
+  pSuave = pSuave === null ? p : pSuave + 0.3 * (p - pSuave);  // filtro para quitar ruido
+  ultimaT = t;
+
+  if (cfg.p0 === null) {               // primer arranque: cero automático tras unas lecturas
+    if (++autoCero >= 8) { cfg.p0 = pSuave; }
+    else { render(null); return; }
+  }
+
+  const h = altitud(pSuave) - altitud(cfg.p0);
+  historia.push({t: ahora, h}); while (historia.length && ahora - historia[0].t > 60000) historia.shift();
+  render(h);
+}
+
+function render(h){
+  $("vPres").textContent = pSuave !== null ? (pSuave / 100).toFixed(2) : "—";
+  $("vTemp").textContent = ultimaT !== null ? ultimaT.toFixed(1) : "—";
+  $("vHz").textContent = (tiemposLlegada.length / 3).toFixed(1);
+  if (h === null) { $("etq1").textContent = "Calibrando…"; return; }
+
+  const f = pisoDesdeAltura(h);
+  if (Math.abs(f - pisoActual) > 0.6) pisoActual = limitar(Math.round(f), 0, PISOS.length - 1);  // con histéresis
+
+  // velocidad vertical en los últimos ~2 s
+  const ref = historia.find(m => historia[historia.length - 1].t - m.t <= 2000);
+  const dt = (historia[historia.length - 1].t - ref.t) / 1000;
+  const vel = dt > 0.5 ? (h - ref.h) / dt : 0;
+
+  $("vPiso").textContent = PISOS[pisoActual];
+  $("vAlt").textContent = h.toFixed(2);
+  $("vVel").textContent = (vel > 0.05 ? "↑ " : vel < -0.05 ? "↓ " : "") + Math.abs(vel).toFixed(2);
+
+  moverPunto(xFoto(), yDesdePiso(f), h);
+  dibujarGrafica();
+}
+
+function moverPunto(x, y, h){
+  $("punto").setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+  const ult = rastro[rastro.length - 1];
+  if (!ult || Math.hypot(ult[0] - x, ult[1] - y) > 2) { rastro.push([x, y]); if (rastro.length > 80) rastro.shift(); }
+  $("rastro").setAttribute("points", rastro.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" "));
+
+  $("etq1").textContent = h === undefined ? "" : `${PISOS[pisoActual]} · ${h.toFixed(1)} m`;
+  $("etq2").textContent = pSuave !== null ? `${(pSuave / 100).toFixed(2)} hPa · ${ultimaT.toFixed(1)} °C` : "";
+  const ex = x > 760 ? x - 236 : x + 16;
+  const ey = limitar(y - 24, 2, 362 - 50);
+  $("etiqueta").setAttribute("transform", `translate(${ex.toFixed(1)} ${ey.toFixed(1)})`);
+}
+
+// ---------- Gráfica de altura ----------
+function dibujarGrafica(){
+  const c = $("grafica"), dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W * dpr) { c.width = W * dpr; c.height = H * dpr; }
+  const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const hMin = Math.min(-1, ...historia.map(m => m.h)), hMax = Math.max(cfg.alturas[cfg.alturas.length - 1] + 1.5, ...historia.map(m => m.h));
+  const yv = h => H - 8 - (h - hMin) / (hMax - hMin) * (H - 16);
+  const ahora = performance.now(), xv = t => 40 + (1 - (ahora - t) / 60000) * (W - 48);
+
+  ctx.font = "12px system-ui"; ctx.textBaseline = "middle";
+  cfg.alturas.forEach((a, i) => {
+    ctx.strokeStyle = "#2a333d"; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(40, yv(a)); ctx.lineTo(W, yv(a)); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = "#8b98a5"; ctx.fillText(CORTO[i], 8, yv(a));
+  });
+  if (historia.length < 2) return;
+  ctx.strokeStyle = "#ff4d4f"; ctx.lineWidth = 2; ctx.beginPath();
+  historia.forEach((m, i) => i ? ctx.lineTo(xv(m.t), yv(m.h)) : ctx.moveTo(xv(m.t), yv(m.h)));
+  ctx.stroke(); ctx.lineWidth = 1;
+}
+
+// ---------- Posición horizontal (manual) ----------
+function ponerX(v){
+  cfg.x = limitar(v, 0, 1);
+  if (historia.length) moverPunto(xFoto(), yDesdePiso(pisoDesdeAltura(historia[historia.length - 1].h)), historia[historia.length - 1].h);
+}
+$("capa").addEventListener("click", e => {
+  const r = e.currentTarget.getBoundingClientRect();
+  ponerX(((e.clientX - r.left) / r.width * 1024 - X_MIN) / (X_MAX - X_MIN));
+});
+document.addEventListener("keydown", e => {
+  if (document.activeElement.tagName === "SELECT") return;  // el selector de piso usa sus propias flechas
+  const paso = e.shiftKey ? 0.1 : 0.02;
+  if (e.key === "ArrowLeft")  { ponerX(cfg.x - paso); e.preventDefault(); }
+  if (e.key === "ArrowRight") { ponerX(cfg.x + paso); e.preventDefault(); }
+});
+
+// ---------- Calibración ----------
+function hActual(){ return historia.length ? historia[historia.length - 1].h : null; }
+$("btnGuardarPiso").onclick = () => {
+  const i = +$("selPiso").value, h = hActual();
+  if (pSuave === null) return aviso("Todavía no llegan datos del sensor.");
+  if (i === 0) {                       // planta baja = nuevo cero, de vuelta en la torre
+    cfg.p0 = pSuave; cfg.calibrados[0] = true; guardar();
+    historia.length = 0; rastro.length = 0; pisoActual = 0; ponerX(X_TORRE);
+    $("selPiso").value = 1;
+    return aviso("Planta baja guardada (" + (pSuave / 100).toFixed(2) + " hPa). Sube al piso 1 y guárdalo.", "info");
+  }
+  if (h === null) return aviso("Todavía no llegan datos del sensor.");
+  const nuevas = cfg.alturas.slice(); nuevas[i] = +h.toFixed(2);
+  for (let k = 1; k < nuevas.length; k++) if (nuevas[k] <= nuevas[k - 1])
+    return aviso(`No guardé: ${PISOS[i]} quedaría a ${h.toFixed(2)} m, que no es más alto que el piso de abajo. ¿Guardaste planta baja primero?`);
+  cfg.alturas = nuevas; cfg.calibrados[i] = true; guardar();
+  if (i < PISOS.length - 1) $("selPiso").value = i + 1;
+  aviso(`${PISOS[i]} guardado a ${h.toFixed(2)} m sobre planta baja.`, "info");
+};
+
+// ---------- Conexión con el Pico (Web Serial) ----------
+let puerto = null, lector = null, tuberia = null;
+
+async function conectar(){
+  if (!("serial" in navigator)) return aviso("Este navegador no tiene Web Serial. Abre esta página en Google Chrome o Microsoft Edge.");
+  try {
+    puerto = await navigator.serial.requestPort({filters: [{usbVendorId: 0x2E8A}]});  // 0x2E8A = Raspberry Pi
+    await puerto.open({baudRate: 115200});
+  } catch (e) {
+    puerto = null;
+    if (e.name === "NotFoundError") return;   // cerró el diálogo
+    return aviso("No pude abrir el puerto: " + e.message + ". Si Thonny está abierto, ciérralo (o presiona Stop y desconecta) para liberar el puerto.");
+  }
+  aviso(""); estado("Conectado al Pico", "on");
+  ponerX(X_TORRE); pSuave = null; cfg.p0 = null; autoCero = 0; historia.length = 0; rastro.length = 0; pisoActual = 0;
+  $("btnConectar").disabled = true; $("btnParar").disabled = false;
+
+  const dec = new TextDecoderStream();
+  tuberia = puerto.readable.pipeTo(dec.writable).catch(() => {});
+  lector = dec.readable.getReader();
+  let buf = "";
+  try {
+    while (true) {
+      const {value, done} = await lector.read();
+      if (done) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) { procesarLinea(buf.slice(0, i).trim()); buf = buf.slice(i + 1); }
+    }
+  } catch (e) {
+    aviso("Se cortó la conexión con el Pico: " + e.message);
+  }
+  await desconectar(true);
+}
+
+function procesarLinea(linea){
+  if (!linea.startsWith("{")) return;          // ignora el texto del intérprete (>>> etc.)
+  let d; try { d = JSON.parse(linea); } catch { return; }
+  if (d.err) { aviso("Pico: " + d.err); estado("Pico sin sensor", "err"); return; }
+  if (typeof d.p === "number") {
+    if ($("led").className.includes("err")) { aviso(""); estado("Conectado al Pico", "on"); }
+    nuevaLectura(d.p, d.t);
+  }
+}
+
+async function desconectar(yaCerrado){
+  try { if (lector && !yaCerrado) await lector.cancel(); } catch {}
+  try { if (tuberia) await tuberia; } catch {}
+  try { if (puerto) await puerto.close(); } catch {}
+  lector = tuberia = puerto = null;
+  estado("Sin conectar", "");
+  $("btnConectar").disabled = false; $("btnParar").disabled = true;
+}
+
+$("btnConectar").onclick = conectar;
+$("btnParar").onclick = () => desconectar(false);
+window.addEventListener("resize", dibujarGrafica);
+dibujarGrafica();
+</script>
+</body>
+</html>
