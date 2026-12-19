@@ -128,14 +128,14 @@
 </main>
 
 <script>
-// ---------- Geometría de la foto (pixeles de edificio.jpg, 1024 x 362) ----------
+// Geometría de la foto (pixeles de edificio.jpg, 1024 x 362)
 const PISOS   = ["Planta baja", "Piso 1", "Piso 2", "Piso 3"];
 const CORTO   = ["PB", "1", "2", "3"];
 const FILA_Y  = [298, 243, 188, 133];   // centro de cada franja de ventanas
 const X_MIN = 45, X_MAX = 980;          // borde izquierdo y derecho del edificio
 const X_TORRE = 0.497;                  // centro de la torre de cristal (0 = izquierda, 1 = derecha)
 
-// ---------- Estado ----------
+// Estado
 const guardado = leerGuardado();
 const cfg = {
   p0: null,                                       // presión de planta baja (Pa)
@@ -148,7 +148,7 @@ const historia = [];   // {t, h}
 const rastro = [];     // [x, y]
 const tiemposLlegada = [];
 
-// ---------- Utilidades ----------
+// Utilidades
 const $ = id => document.getElementById(id);
 const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
 function leerGuardado(){ try { return JSON.parse(localStorage.getItem("rastreador-piso") || "{}"); } catch { return {}; } }
@@ -172,7 +172,7 @@ function yDesdePiso(f){
 }
 const xFoto = () => X_MIN + cfg.x * (X_MAX - X_MIN);
 
-// ---------- Dibujo de guías de piso ----------
+// Dibujo de guías de piso
 (function dibujarGuias(){
   const g = $("guias"); let s = "";
   FILA_Y.forEach((y, i) => {
@@ -184,7 +184,7 @@ const xFoto = () => X_MIN + cfg.x * (X_MAX - X_MIN);
   $("selPiso").innerHTML = PISOS.map((n, i) => `<option value="${i}">${n}</option>`).join("");
 })();
 
-// ---------- Llega una lectura (del Pico o de la simulación) ----------
+// Llega una lectura (del Pico o de la simulación)
 function nuevaLectura(p, t){
   const ahora = performance.now();
   tiemposLlegada.push(ahora); while (tiemposLlegada.length && ahora - tiemposLlegada[0] > 3000) tiemposLlegada.shift();
@@ -237,7 +237,7 @@ function moverPunto(x, y, h){
   $("etiqueta").setAttribute("transform", `translate(${ex.toFixed(1)} ${ey.toFixed(1)})`);
 }
 
-// ---------- Gráfica de altura ----------
+// Gráfica de altura
 function dibujarGrafica(){
   const c = $("grafica"), dpr = window.devicePixelRatio || 1;
   const W = c.clientWidth, H = c.clientHeight;
@@ -258,7 +258,7 @@ function dibujarGrafica(){
   ctx.stroke(); ctx.lineWidth = 1;
 }
 
-// ---------- Posición horizontal (manual) ----------
+// Posición horizontal (manual)
 function ponerX(v){
   cfg.x = limitar(v, 0, 1);
   if (historia.length) moverPunto(xFoto(), yDesdePiso(pisoDesdeAltura(historia[historia.length - 1].h)), historia[historia.length - 1].h);
@@ -274,7 +274,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowRight") { ponerX(cfg.x + paso); e.preventDefault(); }
 });
 
-// ---------- Calibración ----------
+// Calibración
 function hActual(){ return historia.length ? historia[historia.length - 1].h : null; }
 $("btnGuardarPiso").onclick = () => {
   const i = +$("selPiso").value, h = hActual();
@@ -294,7 +294,7 @@ $("btnGuardarPiso").onclick = () => {
   aviso(`${PISOS[i]} guardado a ${h.toFixed(2)} m sobre planta baja.`, "info");
 };
 
-// ---------- Conexión con el Pico (Web Serial) ----------
+// Conexión con el Pico (Web Serial)
 let puerto = null, lector = null, tuberia = null;
 
 async function conectar(){
