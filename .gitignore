@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Configuración del editor
+.vscode/
+.idea/
+.micropico
+
+# Archivos que crea Windows o la computadora
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*
